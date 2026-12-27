@@ -1,0 +1,8 @@
+FROM docker:cli AS dockercli
+FROM hashicorp/terraform:1.13.5 AS terraformcli
+FROM jenkins/jenkins:lts-jdk21
+USER root
+RUN apt-get update && apt-get install -y python3 python3-venv curl && rm -rf /var/lib/apt/lists/*
+COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=terraformcli /bin/terraform /usr/local/bin/terraform
+USER jenkins
