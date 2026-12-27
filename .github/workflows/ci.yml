@@ -1,0 +1,74 @@
+name: CI EA2 Equipos
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Identificar revision
+        run: echo "$GITHUB_SHA"
+
+      - name: Configurar Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Pruebas unitarias
+        run: python -m unittest discover -s tests -v
+
+      - name: Empaquetar Lambda
+        run: |
+          python scripts/pack.py
+          python -m zipfile -l dist/function.zip
+
+      - name: Levantar FLOCI
+        run: |
+          docker compose up -d floci
+          curl --fail --retry 30 --retry-connrefused --retry-delay 2 http://localhost:14566/_floci/health
+
+      - name: Terraform
+        run: |
+          docker compose run --rm -T terraform init -input=false
+          docker compose run --rm -T terraform validate
+          docker compose run --rm -T terraform plan -out=ea2.tfplan -input=false
+          docker compose run --rm -T terraform apply -input=false ea2.tfplan
+          docker compose run --rm -T terraform output
+
+      - name: Construir frontend
+        run: docker build -t ea2-frontend:1.0 .
+
+      - name: Despliegue local
+        run: |
+          export API_BASE_URL=$(docker compose run --rm -T terraform output -raw url_container)
+          docker compose up -d --no-build frontend
+          docker compose ps
+
+      - name: Smoke tests
+        run: |
+          URL=$(docker compose run --rm -T terraform output -raw url_host)
+          python scripts/smoke.py "$URL"
+          curl --fail --retry 10 --retry-connrefused --retry-delay 2 http://localhost:18088/api/health
+
+      - name: Archivar Lambda
+        uses: actions/upload-artifact@v4
+        with:
+          name: function-${{ github.sha }}
+          path: dist/function.zip
+
+      - name: Limpiar entorno
+        if: always()
+        run: docker compose down -v
