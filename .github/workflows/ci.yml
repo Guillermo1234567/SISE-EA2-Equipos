@@ -37,8 +37,8 @@ jobs:
 
       - name: Levantar FLOCI
         run: |
-          docker compose up -d floci
-          curl --fail --retry 30 --retry-connrefused --retry-delay 2 http://localhost:14566/_floci/health
+          docker compose up -d --wait --wait-timeout 120 floci
+          curl --fail --retry 30 --retry-all-errors --retry-delay 2 --max-time 5 http://localhost:14566/_floci/health
 
       - name: Terraform
         run: |
